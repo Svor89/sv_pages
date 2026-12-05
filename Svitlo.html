@@ -223,7 +223,15 @@ async function call(path, params) {
   const u = new URL(path, base);
   Object.entries(params || {}).forEach(([k, v]) => { if (v !== '' && v != null && v !== 0) u.searchParams.set(k, v); });
   let r;
-  try { r = await fetch(u, { cache: 'no-store' }); } catch (e) { throw new Error(navigator.onLine === false ? 'Немає інтернету' : 'Посередник не відповідає'); }
+  // сбой сети (телефон между Wi-Fi и мобильной сетью и т. п.) — ещё две попытки
+  for (let i = 0; ; i++) {
+    try { r = await fetch(u, { cache: 'no-store' }); break; }
+    catch (e) {
+      if (navigator.onLine === false) throw new Error('Немає інтернету');
+      if (i >= 2) throw new Error('Посередник не відповідає');
+      await new Promise(res => setTimeout(res, 800 * (i + 1)));
+    }
+  }
   let j = null;
   try { j = await r.json(); } catch (e) { }
   if (r.status === 404 && j && /YASNO/.test(j.error || '')) throw new NotFound(j.error);
@@ -538,13 +546,7 @@ async function liOpen() {
   lfSetMode(false);
   $('liModal').classList.add('on');
   $('lfCity').querySelector('input').focus();
-  // чи є в області крок «населений пункт» (Дніпропетровська — є)
-  try { await call('addresses/v2/cities', { query: '' }); }
-  catch (e) {
-    if (!lf) return;
-    if (e instanceof NotFound) { lf.noCity = true; $('lfCity').hidden = true; const s = $('lfStreet').querySelector('input'); s.disabled = false; s.focus(); }
-    else lfMsg(e.message + '. Можна обрати чергу вручну.', 'err');
-  }
+  // шаг «населений пункт» у Дніпропетровської області є всегда — не проверяем (это был лишний запрос всего списка, 50 КБ)
 }
 function liClose() { $('liModal').classList.remove('on'); lf = null; }
 $('lfCancel').onclick = liClose;
